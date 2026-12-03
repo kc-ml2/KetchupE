@@ -34,7 +34,8 @@ jobs:
           $cfg = Join-Path $exe.DirectoryName "resources\app-update.yml"
           Get-Content $cfg
           # 구 리포에 미러가 아직 없으면(게시 전 사전 테스트) 피드만 KetchupE-Client 로 바꿔 같은 파일로 검증
-          $oldLatest = (Invoke-WebRequest "https://github.com/kc-ml2/KetchupE/releases/latest/download/latest.yml").Content
+          $oldLatest = [Text.Encoding]::UTF8.GetString((Invoke-WebRequest "https://github.com/kc-ml2/KetchupE/releases/latest/download/latest.yml").RawContentStream.ToArray())
+          Write-Host "kc-ml2/KetchupE latest.yml:"; Write-Host $oldLatest
           if ($oldLatest -match "(?m)^version:\s*$([regex]::Escape($env:TO))\s*$") {
             Write-Host "Mirror $env:TO found in kc-ml2/KetchupE: testing real path."
             "FEED_REPO=KetchupE" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
@@ -61,7 +62,7 @@ jobs:
           Get-ChildItem "$env:LOCALAPPDATA\ketchupe-updater" -Recurse -ErrorAction SilentlyContinue | Format-Table FullName, Length
           if (-not (Test-Path $pending)) { throw "Updater did not download $pending" }
           # latest.yml 의 sha512 와 대조
-          $yml = (Invoke-WebRequest "https://github.com/kc-ml2/$env:FEED_REPO/releases/latest/download/latest.yml").Content
+          $yml = [Text.Encoding]::UTF8.GetString((Invoke-WebRequest "https://github.com/kc-ml2/$env:FEED_REPO/releases/latest/download/latest.yml").RawContentStream.ToArray())
           $expected = ([regex]::Match($yml, "(?m)^sha512:\s*(\S+)")).Groups[1].Value
           $sha = [System.Security.Cryptography.SHA512]::Create()
           $actual = [Convert]::ToBase64String($sha.ComputeHash([IO.File]::ReadAllBytes($pending)))
