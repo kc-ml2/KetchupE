@@ -26,8 +26,14 @@ jobs:
           $ErrorActionPreference = "Stop"
           $url = "https://github.com/kc-ml2/KetchupE/releases/download/v$env:FROM/KetchupE-$env:FROM-x64.exe"
           Invoke-WebRequest $url -OutFile "$env:RUNNER_TEMP\old.exe"
-          Start-Process "$env:RUNNER_TEMP\old.exe" -ArgumentList "/S" -Wait
-          $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter KetchupE.exe | Select-Object -First 1
+          Write-Host "Downloaded $((Get-Item "$env:RUNNER_TEMP\old.exe").Length) bytes"
+          $ip = Start-Process "$env:RUNNER_TEMP\old.exe" -ArgumentList "/S" -Wait -PassThru
+          Write-Host "Installer exit code $($ip.ExitCode)"
+          $exe = $null
+          for ($i = 0; $i -lt 36 -and -not $exe; $i++) {
+            $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter KetchupE.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+            if (-not $exe) { Start-Sleep 5 }
+          }
           if (-not $exe) { throw "KetchupE.exe not installed" }
           "APP_EXE=$($exe.FullName)" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
           Write-Host "Installed: $($exe.FullName) version $((Get-Item $exe.FullName).VersionInfo.ProductVersion)"
