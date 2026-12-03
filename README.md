@@ -1,5 +1,9 @@
 # KetchupE
 
+> **이 저장소는 더 이상 업데이트되지 않습니다.** KetchupE 는 이제 [kc-ml2/KetchupE-Client](https://github.com/kc-ml2/KetchupE-Client) 에서 개발·배포됩니다.
+> 새 설치 파일은 [KetchupE-Client Releases](https://github.com/kc-ml2/KetchupE-Client/releases/latest) 에서 받으세요.
+> 이 저장소에서 설치한 Windows 앱(v2.x)은 자동 업데이트로 v3 으로 올라간 뒤, 이후 업데이트를 KetchupE-Client 에서 받습니다. macOS 는 자동 업데이트가 없으므로 위 링크에서 새로 설치해 주세요.
+
 [MARU-Lang](https://github.com/kc-ml2/marU-Lang/)을 활용한 KC 사내 서비스용 클라이언트입니다.
 
 ## 폴더 설명
