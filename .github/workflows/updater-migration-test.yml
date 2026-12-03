@@ -1,0 +1,108 @@
+name: Updater migration test
+
+# 임시 테스트용. test/updater-migration 브랜치에 push 할 때만 실행됨 (main 영향 없음).
+on:
+  push:
+    branches: [test/updater-migration]
+
+permissions:
+  contents: read
+
+jobs:
+  migrate:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        from: ["2.1.1", "2.1.0"]
+    env:
+      FROM: ${{ matrix.from }}
+      TO: "3.0.28"
+    steps:
+      - name: Install old KetchupE ${{ matrix.from }} from kc-ml2/KetchupE
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $url = "https://github.com/kc-ml2/KetchupE/releases/download/v$env:FROM/KetchupE-$env:FROM-x64.exe"
+          Invoke-WebRequest $url -OutFile "$env:RUNNER_TEMP\old.exe"
+          Start-Process "$env:RUNNER_TEMP\old.exe" -ArgumentList "/S" -Wait
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter KetchupE.exe | Select-Object -First 1
+          if (-not $exe) { throw "KetchupE.exe not installed" }
+          "APP_EXE=$($exe.FullName)" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "Installed: $($exe.FullName) version $((Get-Item $exe.FullName).VersionInfo.ProductVersion)"
+          $cfg = Join-Path $exe.DirectoryName "resources\app-update.yml"
+          Get-Content $cfg
+          # 구 리포에 미러가 아직 없으면(게시 전 사전 테스트) 피드만 KetchupE-Client 로 바꿔 같은 파일로 검증
+          $oldLatest = (Invoke-WebRequest "https://github.com/kc-ml2/KetchupE/releases/latest/download/latest.yml").Content
+          if ($oldLatest -match "(?m)^version:\s*$([regex]::Escape($env:TO))\s*$") {
+            Write-Host "Mirror $env:TO found in kc-ml2/KetchupE: testing real path."
+            "FEED_REPO=KetchupE" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          } else {
+            Write-Host "Mirror not published yet: pre-publish test, pointing old app feed at KetchupE-Client."
+            (Get-Content $cfg -Raw) -replace "repo:\s*KetchupE\s*(\r?\n)", "repo: KetchupE-Client`$1" | Set-Content $cfg -NoNewline
+            Get-Content $cfg
+            "FEED_REPO=KetchupE-Client" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          }
+
+      - name: Run old app and wait for updater to download ${{ env.TO }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $env:ELECTRON_ENABLE_LOGGING = "1"
+          $p = Start-Process $env:APP_EXE -PassThru -RedirectStandardOutput "$env:RUNNER_TEMP\old-app.out.log" -RedirectStandardError "$env:RUNNER_TEMP\old-app.err.log"
+          $pending = "$env:LOCALAPPDATA\ketchupe-updater\pending\KetchupE-$env:TO-x64.exe"
+          $deadline = (Get-Date).AddMinutes(15)
+          while ((Get-Date) -lt $deadline) {
+            if ((Test-Path $pending) -and (Test-Path "$env:LOCALAPPDATA\ketchupe-updater\pending\update-info.json")) { break }
+            Start-Sleep 10
+          }
+          Start-Sleep 15
+          Get-ChildItem "$env:LOCALAPPDATA\ketchupe-updater" -Recurse -ErrorAction SilentlyContinue | Format-Table FullName, Length
+          if (-not (Test-Path $pending)) { throw "Updater did not download $pending" }
+          # latest.yml 의 sha512 와 대조
+          $yml = (Invoke-WebRequest "https://github.com/kc-ml2/$env:FEED_REPO/releases/latest/download/latest.yml").Content
+          $expected = ([regex]::Match($yml, "(?m)^sha512:\s*(\S+)")).Groups[1].Value
+          $sha = [System.Security.Cryptography.SHA512]::Create()
+          $actual = [Convert]::ToBase64String($sha.ComputeHash([IO.File]::ReadAllBytes($pending)))
+          Write-Host "expected $expected"; Write-Host "actual   $actual"
+          if ($expected -ne $actual) { throw "sha512 mismatch" }
+          Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+          Get-Process KetchupE -ErrorAction SilentlyContinue | Stop-Process -Force
+          "PENDING=$pending" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Apply update like quitAndInstall (silent)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          Start-Process $env:PENDING -ArgumentList "--updated", "/S" -Wait
+          Start-Sleep 10
+          Get-Process KetchupE -ErrorAction SilentlyContinue | Stop-Process -Force
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter KetchupE.exe | Select-Object -First 1
+          $ver = (Get-Item $exe.FullName).VersionInfo.ProductVersion
+          $feed = Get-Content (Join-Path $exe.DirectoryName "resources\app-update.yml") -Raw
+          Write-Host "Installed now: $($exe.FullName) version $ver"; Write-Host $feed
+          if ($ver -notlike "$env:TO*") { throw "Expected $env:TO, got $ver" }
+          if ($feed -notmatch "repo:\s*KetchupE-Client") { throw "Feed does not point to KetchupE-Client" }
+          "APP_EXE=$($exe.FullName)" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "Uninstall entries:"
+          Get-ChildItem HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall | ForEach-Object { Get-ItemProperty $_.PSPath } | Where-Object { $_.DisplayName -like "*KetchupE*" } | Format-Table PSChildName, DisplayName, DisplayVersion, InstallLocation -AutoSize
+
+      - name: Run new app and confirm it checks KetchupE-Client
+        shell: pwsh
+        run: |
+          $env:ELECTRON_ENABLE_LOGGING = "1"
+          $p = Start-Process $env:APP_EXE -PassThru -RedirectStandardOutput "$env:RUNNER_TEMP\new-app.out.log" -RedirectStandardError "$env:RUNNER_TEMP\new-app.err.log"
+          Start-Sleep 90
+          Get-Process KetchupE -ErrorAction SilentlyContinue | Stop-Process -Force
+          Write-Host "--- new app stdout ---"; Get-Content "$env:RUNNER_TEMP\new-app.out.log" -ErrorAction SilentlyContinue | Select-String -Pattern "update|KetchupE-Client" | Select-Object -First 40
+          Get-ChildItem "$env:APPDATA\KetchupE" -Recurse -Filter *.log -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "--- $($_.FullName)"; Get-Content $_.FullName -Tail 40 | Select-String -Pattern "update|KetchupE-Client" }
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-from-${{ matrix.from }}
+          path: |
+            ${{ runner.temp }}\*.log
+          if-no-files-found: ignore
