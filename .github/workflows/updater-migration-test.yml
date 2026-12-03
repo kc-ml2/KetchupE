@@ -84,11 +84,15 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          Start-Process $env:PENDING -ArgumentList "--updated", "/S" -Wait
-          Start-Sleep 10
-          Get-Process KetchupE -ErrorAction SilentlyContinue | Stop-Process -Force
-          $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter KetchupE.exe | Select-Object -First 1
-          $ver = (Get-Item $exe.FullName).VersionInfo.ProductVersion
+          for ($try = 1; $try -le 5; $try++) {
+            $ip = Start-Process $env:PENDING -ArgumentList "--updated", "/S" -Wait -PassThru
+            Write-Host "Update install attempt $try exit code $($ip.ExitCode)"
+            Start-Sleep 10
+            Get-Process KetchupE -ErrorAction SilentlyContinue | Stop-Process -Force
+            $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter KetchupE.exe | Select-Object -First 1
+            $ver = (Get-Item $exe.FullName).VersionInfo.ProductVersion
+            if ($ver -like "$env:TO*") { break }
+          }
           $feed = Get-Content (Join-Path $exe.DirectoryName "resources\app-update.yml") -Raw
           Write-Host "Installed now: $($exe.FullName) version $ver"; Write-Host $feed
           if ($ver -notlike "$env:TO*") { throw "Expected $env:TO, got $ver" }
