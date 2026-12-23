@@ -7,7 +7,15 @@
     <title>KetchupE</title>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <!-- 점검 종료 시 아래 main에 hidden 속성을 추가하세요. -->
+      <main id="maintenance" lang="ko">
+        <div class="flex min-h-screen flex-col items-center justify-center gap-4 p-6 text-center">
+          <img src="/src/images/main.png" alt="케찹이" width="144" height="144" />
+          <h1 class="text-xl font-semibold tracking-tight sm:text-2xl">서버 점검 중입니다.</h1>
+        </div>
+      </main>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
